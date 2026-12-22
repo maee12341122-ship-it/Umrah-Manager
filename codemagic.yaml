@@ -1,0 +1,35 @@
+
+workflows:
+  umrah-manager-android-release:
+    name: Umrah Manager Android Release
+    max_build_duration: 60
+    instance_type: linux_x2
+
+    environment:
+      flutter: stable
+
+    scripts:
+      - name: Check Flutter
+        script: flutter --version
+
+      - name: Prepare Gradle
+        script: chmod +x android/gradlew
+
+      - name: Install Dependencies
+        script: flutter pub get
+
+      - name: Analyze Project
+        script: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run Tests
+        script: flutter test
+
+      - name: Build APK
+        script: flutter build apk --release
+
+      - name: Build AAB
+        script: flutter build appbundle --release
+
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+      - build/app/outputs/bundle/release/*.aab
