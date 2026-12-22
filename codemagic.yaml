@@ -7,29 +7,66 @@ workflows:
 
     environment:
       flutter: stable
+      groups:
+        - UMRAH_MANAGER
 
     scripts:
-      - name: Check Flutter
-        script: flutter --version
+      - name: Verify Supabase Configuration
+        script: |
+          set -e
 
-      - name: Prepare Gradle
-        script: chmod +x android/gradlew
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "ERROR: SUPABASE_URL is missing"
+            exit 1
+          fi
 
-      - name: Install Dependencies
-        script: flutter pub get
+          if [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "ERROR: SUPABASE_PUBLISHABLE_KEY is missing"
+            exit 1
+          fi
+
+          echo "Supabase configuration verified."
+
+      - name: Verify Flutter Project
+        script: |
+          set -e
+
+          if [ ! -f pubspec.yaml ]; then
+            echo "ERROR: pubspec.yaml not found."
+            echo "Flutter project files must be in repository root."
+            exit 1
+          fi
+
+          if [ ! -d android ]; then
+            echo "ERROR: Android platform folder not found."
+            exit 1
+          fi
+
+      - name: Get Dependencies
+        script: |
+          flutter pub get
 
       - name: Analyze Project
-        script: flutter analyze --no-fatal-infos --no-fatal-warnings
+        script: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run Tests
-        script: flutter test
+        script: |
+          flutter test
 
-      - name: Build APK
-        script: flutter build apk --release
+      - name: Build Android APK
+        script: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
-      - name: Build AAB
-        script: flutter build appbundle --release
+      - name: Build Android App Bundle
+        script: |
+          flutter build appbundle --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
     artifacts:
       - build/app/outputs/flutter-apk/*.apk
       - build/app/outputs/bundle/release/*.aab
+      - flutter_drive.log
