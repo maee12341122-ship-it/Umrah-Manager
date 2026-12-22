@@ -1,9 +1,10 @@
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:csv/csv.dart';
-import 'package:excel_ce/excel.dart';
+import 'package:excel_ce/excel_ce.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -17,25 +18,37 @@ class ExportColumn {
   final String label;
   final String Function(Pilgrim) value;
 
-  static const List<ExportColumn> all = [
-    ExportColumn('file', 'رقم الملف', (p) => p.fileNumber),
-    ExportColumn('name', 'الاسم الكامل', (p) => p.fullName),
-    ExportColumn('passport', 'رقم الجواز', (p) => p.passportNumber),
-    ExportColumn('nationality', 'الجنسية', (p) => p.nationality),
-    ExportColumn('phone', 'رقم الجوال', (p) => p.phone),
-    ExportColumn('email', 'البريد الإلكتروني', (p) => p.email),
-    ExportColumn('travel', 'تاريخ السفر', (p) => p.travelDate),
-    ExportColumn('passportExpiry', 'انتهاء الجواز', (p) => p.passportExpiry),
-    ExportColumn('applicationStatus', 'حالة الطلب', (p) => p.applicationStatus),
-    ExportColumn('fileStatus', 'حالة الملف', (p) => p.fileStatus),
-    ExportColumn('notes', 'ملاحظات', (p) => p.notes),
+  static final List<ExportColumn> all = [
+    ExportColumn('file', 'رقم الملف', (pilgrim) => pilgrim.fileNumber),
+    ExportColumn('name', 'الاسم الكامل', (pilgrim) => pilgrim.fullName),
+    ExportColumn('passport', 'رقم الجواز', (pilgrim) => pilgrim.passportNumber),
+    ExportColumn('nationality', 'الجنسية', (pilgrim) => pilgrim.nationality),
+    ExportColumn('phone', 'رقم الجوال', (pilgrim) => pilgrim.phone),
+    ExportColumn('email', 'البريد الإلكتروني', (pilgrim) => pilgrim.email),
+    ExportColumn('travel', 'تاريخ السفر', (pilgrim) => pilgrim.travelDate),
+    ExportColumn(
+      'passportExpiry',
+      'انتهاء الجواز',
+      (pilgrim) => pilgrim.passportExpiry,
+    ),
+    ExportColumn(
+      'applicationStatus',
+      'حالة الطلب',
+      (pilgrim) => pilgrim.applicationStatus,
+    ),
+    ExportColumn('fileStatus', 'حالة الملف', (pilgrim) => pilgrim.fileStatus),
+    ExportColumn('notes', 'ملاحظات', (pilgrim) => pilgrim.notes),
   ];
 }
 
-enum ExportFormat { csv, xlsx }
+enum ExportFormat {
+  csv,
+  xlsx,
+}
 
 class ExportService {
   const ExportService._();
+
   static const ExportService instance = ExportService._();
 
   Future<File> createFile({
@@ -50,56 +63,119 @@ class ExportService {
     final columns = ExportColumn.all
         .where((column) => selectedColumns.contains(column.key))
         .toList();
+
     final rows = <List<String>>[
       columns.map((column) => column.label).toList(),
       ...pilgrims.map(
-        (pilgrim) => columns.map((column) => column.value(pilgrim)).toList(),
+        (pilgrim) => columns
+            .map((column) => column.value(pilgrim))
+            .toList(),
       ),
     ];
 
     final documents = await getApplicationDocumentsDirectory();
-    final exportDirectory = Directory(p.join(documents.path, 'exports'));
+
+    final exportDirectory = Directory(
+      p.join(documents.path, 'exports'),
+    );
+
     await exportDirectory.create(recursive: true);
-    final timestamp = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+
+    final timestamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .split('.')
+        .first;
 
     if (format == ExportFormat.csv) {
       final safeCsvRows = rows
-          .map((row) => row.map(_protectCsvFormula).toList())
+          .map(
+            (row) => row.map(_protectCsvFormula).toList(),
+          )
           .toList(growable: false);
-      final csvText = Csv(fieldDelimiter: ';', lineDelimiter: '\r\n').encode(safeCsvRows);
-      final file = File(p.join(exportDirectory.path, 'umrah_pilgrims_$timestamp.csv'));
+
+      final csvText = Csv(
+        fieldDelimiter: ';',
+        lineDelimiter: '\r\n',
+      ).encode(safeCsvRows);
+
+      final file = File(
+        p.join(
+          exportDirectory.path,
+          'umrah_pilgrims_$timestamp.csv',
+        ),
+      );
+
       // UTF-8 BOM helps spreadsheet applications display Arabic correctly.
-      await file.writeAsBytes([0xEF, 0xBB, 0xBF, ...utf8.encode(csvText)], flush: true);
+      await file.writeAsBytes(
+        [
+          0xEF,
+          0xBB,
+          0xBF,
+          ...utf8.encode(csvText),
+        ],
+        flush: true,
+      );
+
       return file;
     }
 
     final excel = Excel.createExcel();
+
     excel.rename('Sheet1', 'المعتمرون');
+
     final sheet = excel['المعتمرون'];
+
     sheet.rtl = true;
+
     for (final row in rows) {
-      sheet.appendRow(row.map((value) => TextCellValue(value)).toList());
+      sheet.appendRow(
+        row.map((value) => TextCellValue(value)).toList(),
+      );
     }
+
     final bytes = excel.save();
+
     if (bytes == null || bytes.isEmpty) {
       throw StateError('لم يتم إنشاء ملف Excel.');
     }
-    final file = File(p.join(exportDirectory.path, 'umrah_pilgrims_$timestamp.xlsx'));
+
+    final file = File(
+      p.join(
+        exportDirectory.path,
+        'umrah_pilgrims_$timestamp.xlsx',
+      ),
+    );
+
     await file.writeAsBytes(bytes, flush: true);
+
     return file;
   }
 
   String _protectCsvFormula(String value) {
     final firstVisible = value.trimLeft();
-    if (RegExp(r'^[=+@\-]').hasMatch(firstVisible)) return '\'$value';
+
+    if (RegExp(r'^[=+@\-]').hasMatch(firstVisible)) {
+      return "'$value";
+    }
+
     return value;
   }
 
   Future<void> shareFile(File file) async {
+    if (!await file.exists()) {
+      throw FileSystemException(
+        'ملف التصدير غير موجود.',
+        file.path,
+      );
+    }
+
     await SharePlus.instance.share(
       ShareParams(
         title: 'تصدير بيانات المعتمرين',
-        files: [XFile.fileSystem(path: file.path)],
+        files: [
+          XFile(file.path),
+        ],
       ),
     );
   }
