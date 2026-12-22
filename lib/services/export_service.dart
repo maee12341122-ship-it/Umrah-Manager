@@ -2,7 +2,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cross_file/cross_file.dart';
 import 'package:csv/csv.dart';
 import 'package:excel_ce/excel_ce.dart';
 import 'package:path/path.dart' as p;
@@ -125,8 +124,6 @@ class ExportService {
     excel.rename('Sheet1', 'المعتمرون');
 
     final sheet = excel['المعتمرون'];
-
-    sheet.rtl = true;
 
     for (final row in rows) {
       sheet.appendRow(
