@@ -14,14 +14,14 @@ workflows:
     scripts:
       - name: Verify Supabase Configuration
         script: |
-          set -e
+          set -eu
 
-          if [ -z "$SUPABASE_URL" ]; then
+          if [ -z "${SUPABASE_URL:-}" ]; then
             echo "ERROR: SUPABASE_URL is missing"
             exit 1
           fi
 
-          if [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+          if [ -z "${SUPABASE_PUBLISHABLE_KEY:-}" ]; then
             echo "ERROR: SUPABASE_PUBLISHABLE_KEY is missing"
             exit 1
           fi
@@ -30,75 +30,117 @@ workflows:
 
       - name: Verify Flutter Project
         script: |
-          set -e
+          set -eu
 
-          if [ ! -f pubspec.yaml ]; then
+          test -f pubspec.yaml || {
             echo "ERROR: pubspec.yaml not found."
             exit 1
-          fi
+          }
 
-          if [ ! -d android ]; then
-            echo "ERROR: Android platform folder not found."
+          test -f android/app/build.gradle || {
+            echo "ERROR: Android app build.gradle not found."
             exit 1
-          fi
+          }
 
-      - name: Verify Java and Gradle
+          test -f android/gradle/wrapper/gradle-wrapper.properties || {
+            echo "ERROR: Gradle wrapper properties not found."
+            exit 1
+          }
+
+          echo "Flutter project structure verified."
+
+      - name: Verify Java Environment
         script: |
-          set -e
+          set -eu
 
           echo "Java version:"
           java -version
 
-          echo "Gradle wrapper version:"
-          grep distributionUrl android/gradle/wrapper/gradle-wrapper.properties
+          echo "Java home:"
+          echo "$JAVA_HOME"
 
-          echo "JAVA_HOME=$JAVA_HOME"
+          echo "Gradle configuration:"
+          cat android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Get Dependencies
         script: |
-          set -e
+          set -eu
           flutter pub get
 
       - name: Analyze Project
         script: |
-          set -e
+          set -eu
           flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run Tests
         script: |
-          set -e
+          set -eu
           flutter test
 
-      - name: Fix Gradle Wrapper Permissions and Format
+      - name: Rebuild and Verify Gradle Wrapper
         script: |
-          set -e
+          set -eu
 
-          echo "Checking Gradle wrapper..."
+          echo "Recreating Gradle launcher with Unix-compatible format..."
 
-          if [ ! -f android/gradlew ]; then
-            echo "ERROR: android/gradlew not found"
-            exit 1
+          cat > android/gradlew <<'GRADLE_WRAPPER'
+          #!/bin/sh
+          set -eu
+
+          GRADLE_VERSION="8.13"
+          ARCHIVE_NAME="gradle-${GRADLE_VERSION}-all"
+
+          GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          CACHE_DIR="${GRADLE_USER_HOME}/umrah-manager-distributions"
+
+          GRADLE_HOME="${CACHE_DIR}/gradle-${GRADLE_VERSION}"
+          GRADLE_BIN="${GRADLE_HOME}/bin/gradle"
+
+          ARCHIVE="${CACHE_DIR}/${ARCHIVE_NAME}.zip"
+          DOWNLOAD_URL="https://services.gradle.org/distributions/${ARCHIVE_NAME}.zip"
+
+          mkdir -p "$CACHE_DIR"
+
+          if [ ! -x "$GRADLE_BIN" ]; then
+              echo "Downloading Gradle ${GRADLE_VERSION}..."
+
+              if [ ! -f "$ARCHIVE" ]; then
+                  curl --fail --location --retry 3 \
+                      "$DOWNLOAD_URL" \
+                      --output "$ARCHIVE"
+              fi
+
+              echo "Extracting Gradle..."
+              unzip -q -o "$ARCHIVE" -d "$CACHE_DIR"
           fi
 
-          tr -d '\r' < android/gradlew > android/gradlew.tmp
-          mv android/gradlew.tmp android/gradlew
+          if [ ! -x "$GRADLE_BIN" ]; then
+              echo "ERROR: Gradle executable not found."
+              echo "Expected: $GRADLE_BIN"
+              exit 1
+          fi
+
+          echo "Starting Gradle ${GRADLE_VERSION}..."
+          exec "$GRADLE_BIN" "$@"
+          GRADLE_WRAPPER
 
           chmod 755 android/gradlew
 
-          echo "Gradle wrapper first line:"
+          echo "Checking Gradle launcher format:"
           head -n 1 android/gradlew
+          od -An -t x1 -N 4 android/gradlew
 
-          echo "Gradle wrapper permissions:"
-          ls -l android/gradlew
-
-          echo "Checking shell syntax..."
+          echo "Checking shell syntax:"
           /bin/sh -n android/gradlew
 
-          echo "Gradle wrapper is ready."
+          echo "Testing actual Gradle execution:"
+          ./android/gradlew --version
+
+          echo "Gradle launcher verification successful."
 
       - name: Build Android APK
         script: |
-          set -e
+          set -eu
 
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
@@ -106,7 +148,7 @@ workflows:
 
       - name: Build Android App Bundle
         script: |
-          set -e
+          set -eu
 
           flutter build appbundle --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
