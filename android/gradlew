@@ -21,21 +21,27 @@ fi
 
 ARCHIVE_NAME="${DISTRIBUTION_URL##*/}"
 ARCHIVE_NAME="${ARCHIVE_NAME%%\?*}"
+
+case "$ARCHIVE_NAME" in
+    gradle-*-all.zip|gradle-*-bin.zip) ;;
+    *)
+        echo "ERROR: Unsupported Gradle distribution archive name: $ARCHIVE_NAME" >&2
+        exit 1
+        ;;
+esac
+
 DISTRIBUTION_NAME="${ARCHIVE_NAME%.zip}"
 DISTRIBUTION_DIR="${DISTRIBUTION_NAME%-all}"
 DISTRIBUTION_DIR="${DISTRIBUTION_DIR%-bin}"
-
-if [ "$DISTRIBUTION_DIR" = "$DISTRIBUTION_NAME" ] && [ "$DISTRIBUTION_NAME" = "$ARCHIVE_NAME" ]; then
-    echo "ERROR: Unsupported Gradle distribution archive name: $ARCHIVE_NAME" >&2
-    exit 1
-fi
-
 GRADLE_VERSION="${DISTRIBUTION_DIR#gradle-}"
+
 GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
 CACHE_DIR="$GRADLE_USER_HOME/umrah-manager-distributions"
 GRADLE_HOME="$CACHE_DIR/$DISTRIBUTION_DIR"
 GRADLE_BIN="$GRADLE_HOME/bin/gradle"
-ARCHIVE="$CACHE_DIR/$ARCHIVE_NAME.zip"
+
+# ARCHIVE_NAME already ends in .zip. Do not append a second .zip suffix.
+ARCHIVE="$CACHE_DIR/$ARCHIVE_NAME"
 
 mkdir -p "$CACHE_DIR"
 
