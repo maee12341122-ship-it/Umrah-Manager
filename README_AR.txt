@@ -1,25 +1,20 @@
-حزمة إصلاح بناء Android لمشروع Umrah Manager
+إصلاح Umrah Manager - الإصدار الثاني
 
-الملفات داخل الحزمة:
-1) android/app/build.gradle
-   يضيف مزامنة مؤجلة لملف APK إلى المسار الذي يتوقعه Flutter، دون استخدام tasks.named المبكر الذي سبب الخطأ السابق.
-2) android/gradlew
-   يصلح اسم أرشيف Gradle؛ كان السكربت يضيف .zip مرة ثانية رغم أن اسم التوزيعة يحتوي عليها بالفعل.
-3) codemagic.yaml
-   يضيف بحثاً احتياطياً عن APK إذا أنشأه Gradle ولم يضعه Flutter في المسار المتوقع، ويتأكد من وجود ملف غير فارغ.
+سبب التعديل:
+أظهر سجل Codemagic أن مجلد build تم تكوينه بطريقة خاطئة، وظهر في مسار APK نص property(org.gradle.api.file.Directory...) بدلاً من مسار مجلد فعلي. لذلك لم يكن ملف APK موجوداً في المسار المتوقع.
 
-طريقة الاستبدال:
+الملفات:
+1) android/build.gradle: إصلاح مسار build باستخدام DirectoryProperty.set و dir.
+2) android/app/build.gradle: نسخ APK بعد assembleRelease إلى المسار الذي يتوقعه Flutter، مع إظهار خطأ واضح إذا لم ينتج Gradle APK.
+3) android/gradlew: إصلاح امتداد أرشيف Gradle المكرر.
+4) codemagic.yaml: التحقق من الملفات وبناء APK وAAB.
+
+طريقة الاستخدام:
 - فك ضغط الحزمة.
-- انسخ المجلدات والملفات إلى جذر مشروع Umrah Manager مع الاستبدال.
-- تأكد أن المسارات أصبحت:
-  android/app/build.gradle
-  android/gradlew
-  codemagic.yaml
-- ارفع الملفات الثلاثة إلى الفرع main في GitHub.
-- شغّل بناء Codemagic.
+- انسخ محتوياتها إلى جذر المشروع مع الاستبدال.
+- ارفع الملفات الأربعة إلى فرع main.
+- شغّل Codemagic من جديد.
 
-ملاحظات:
-- لم يتم تغيير إعدادات Supabase أو المفاتيح.
-- لم يتم تضمين أي مفاتيح سرية.
-- توقيع release الحالي ما زال يستخدم debug signing كما كان في المشروع؛ هذا للاختبار فقط وليس للنشر النهائي على Google Play.
-- لم يتم تشغيل بناء Android فعلياً في هذه البيئة، لذلك يلزم تأكيد النتيجة من سجل Codemagic بعد رفع الملفات.
+لم يتم تغيير إعدادات Supabase أو المفاتيح، ولم يتم تضمين مفاتيح سرية.
+لم يتم تشغيل بناء Android فعلي في هذه البيئة؛ تحقق من نتيجة Codemagic بعد الرفع.
+توقيع release ما زال debug signing كما في النسخة الحالية، ويجب إعداد keystore إنتاجي قبل النشر على Google Play.
