@@ -28,7 +28,7 @@ android {
 
     buildTypes {
         release {
-            // Replace with a production signing configuration before Play Store release.
+            // Temporary signing for CI testing. Configure a production keystore before Play Store upload.
             signingConfig signingConfigs.debug
             minifyEnabled false
             shrinkResources false
@@ -38,40 +38,4 @@ android {
 
 flutter {
     source '../..'
-}
-
-// Flutter's current APK discovery expects the artifact in outputs/flutter-apk.
-// With the modern AGP plugin DSL, Gradle may leave it in outputs/apk/release.
-tasks.register('copyReleaseApkToFlutterOutput') {
-    doLast {
-        def sourceApk = layout.buildDirectory
-            .file('outputs/apk/release/app-release.apk')
-            .get()
-            .asFile
-
-        def destinationDirectory = layout.buildDirectory
-            .dir('outputs/flutter-apk')
-            .get()
-            .asFile
-
-        if (!sourceApk.exists()) {
-            throw new GradleException(
-                "Release APK was not found at: ${sourceApk}. " +
-                'Check the Gradle assembleRelease output for the original error.'
-            )
-        }
-
-        destinationDirectory.mkdirs()
-        copy {
-            from sourceApk
-            into destinationDirectory
-            rename { 'app-release.apk' }
-        }
-
-        println "[Umrah Manager] APK copied to: ${new File(destinationDirectory, 'app-release.apk')}"
-    }
-}
-
-tasks.named('assembleRelease').configure {
-    finalizedBy('copyReleaseApkToFlutterOutput')
 }
