@@ -1,7 +1,4 @@
 #!/bin/sh
-
-# Lightweight Gradle launcher for CI environments without gradle-wrapper.jar.
-# The selected Gradle distribution always comes from gradle-wrapper.properties.
 set -eu
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -13,21 +10,16 @@ if [ ! -f "$WRAPPER_PROPERTIES" ]; then
 fi
 
 DISTRIBUTION_URL="$(sed -n 's/^distributionUrl=//p' "$WRAPPER_PROPERTIES" | tail -n 1 | sed 's/\\:/\:/g')"
-
 if [ -z "$DISTRIBUTION_URL" ]; then
-    echo "ERROR: distributionUrl is missing from $WRAPPER_PROPERTIES" >&2
+    echo "ERROR: distributionUrl is missing" >&2
     exit 1
 fi
 
 ARCHIVE_NAME="${DISTRIBUTION_URL##*/}"
 ARCHIVE_NAME="${ARCHIVE_NAME%%\?*}"
-
 case "$ARCHIVE_NAME" in
     gradle-*-all.zip|gradle-*-bin.zip) ;;
-    *)
-        echo "ERROR: Unsupported Gradle distribution archive name: $ARCHIVE_NAME" >&2
-        exit 1
-        ;;
+    *) echo "ERROR: Unsupported Gradle archive: $ARCHIVE_NAME" >&2; exit 1 ;;
 esac
 
 DISTRIBUTION_NAME="${ARCHIVE_NAME%.zip}"
@@ -39,20 +31,14 @@ GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
 CACHE_DIR="$GRADLE_USER_HOME/umrah-manager-distributions"
 GRADLE_HOME="$CACHE_DIR/$DISTRIBUTION_DIR"
 GRADLE_BIN="$GRADLE_HOME/bin/gradle"
-
-# ARCHIVE_NAME already ends in .zip. Do not append a second .zip suffix.
 ARCHIVE="$CACHE_DIR/$ARCHIVE_NAME"
 
 mkdir -p "$CACHE_DIR"
-
 if [ ! -x "$GRADLE_BIN" ]; then
     if [ ! -f "$ARCHIVE" ]; then
         echo "Downloading Gradle $GRADLE_VERSION from $DISTRIBUTION_URL"
-        curl --fail --location --retry 3 --retry-delay 2 \
-            "$DISTRIBUTION_URL" \
-            --output "$ARCHIVE"
+        curl --fail --location --retry 3 --retry-delay 2 "$DISTRIBUTION_URL" --output "$ARCHIVE"
     fi
-
     echo "Extracting Gradle $GRADLE_VERSION"
     if ! unzip -q -o "$ARCHIVE" -d "$CACHE_DIR"; then
         rm -f "$ARCHIVE"
@@ -66,5 +52,5 @@ if [ ! -x "$GRADLE_BIN" ]; then
     exit 1
 fi
 
-echo "Using Gradle $GRADLE_VERSION (from gradle-wrapper.properties)"
+echo "Using Gradle $GRADLE_VERSION"
 exec "$GRADLE_BIN" "$@"
