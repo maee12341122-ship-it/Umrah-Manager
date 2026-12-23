@@ -12,7 +12,7 @@ workflows:
         - UMRAH_MANAGER
 
     scripts:
-      - name: Verify Supabase Configuration
+      - name: Verify Environment and Supabase
         script: |
           set -eu
 
@@ -26,41 +26,47 @@ workflows:
             exit 1
           fi
 
+          if [ -z "${JAVA_HOME:-}" ]; then
+            echo "ERROR: JAVA_HOME is not configured"
+            exit 1
+          fi
+
+          if [ ! -x "$JAVA_HOME/bin/java" ]; then
+            echo "ERROR: Java executable not found in JAVA_HOME"
+            exit 1
+          fi
+
+          echo "Java selected by Codemagic:"
+          "$JAVA_HOME/bin/java" -version
+
+          echo "Flutter version:"
+          flutter --version
+
           echo "Supabase configuration verified."
 
-      - name: Verify Flutter Project
+      - name: Configure Flutter Java
         script: |
           set -eu
 
-          test -f pubspec.yaml || {
-            echo "ERROR: pubspec.yaml not found."
-            exit 1
-          }
+          flutter config --jdk-dir="$JAVA_HOME"
 
-          test -f android/app/build.gradle || {
-            echo "ERROR: Android app build.gradle not found."
-            exit 1
-          }
+          echo "Flutter Android toolchain:"
+          flutter doctor -v
 
-          test -f android/gradle/wrapper/gradle-wrapper.properties || {
-            echo "ERROR: Gradle wrapper properties not found."
-            exit 1
-          }
-
-          echo "Flutter project structure verified."
-
-      - name: Verify Java Environment
+      - name: Verify Project Files
         script: |
           set -eu
 
-          echo "Java version:"
-          java -version
+          test -f pubspec.yaml
+          test -f android/settings.gradle
+          test -f android/app/build.gradle
+          test -f android/gradle/wrapper/gradle-wrapper.properties
 
-          echo "Java home:"
-          echo "$JAVA_HOME"
+          echo "Checking Android tool versions..."
 
-          echo "Gradle configuration:"
-          cat android/gradle/wrapper/gradle-wrapper.properties
+          grep "com.android.application" android/settings.gradle
+          grep "org.jetbrains.kotlin.android" android/settings.gradle
+          grep "distributionUrl" android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Get Dependencies
         script: |
@@ -77,17 +83,18 @@ workflows:
           set -eu
           flutter test
 
-      - name: Rebuild and Verify Gradle Wrapper
+      - name: Recreate Gradle Launcher
         script: |
           set -eu
 
-          echo "Recreating Gradle launcher with Unix-compatible format..."
+          echo "Creating Unix-compatible Gradle launcher..."
 
           cat > android/gradlew <<'GRADLE_WRAPPER'
           #!/bin/sh
+
           set -eu
 
-          GRADLE_VERSION="8.13"
+          GRADLE_VERSION="9.3.1"
           ARCHIVE_NAME="gradle-${GRADLE_VERSION}-all"
 
           GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
@@ -102,9 +109,9 @@ workflows:
           mkdir -p "$CACHE_DIR"
 
           if [ ! -x "$GRADLE_BIN" ]; then
-              echo "Downloading Gradle ${GRADLE_VERSION}..."
-
               if [ ! -f "$ARCHIVE" ]; then
+                  echo "Downloading Gradle ${GRADLE_VERSION}..."
+
                   curl --fail --location --retry 3 \
                       "$DOWNLOAD_URL" \
                       --output "$ARCHIVE"
@@ -116,27 +123,36 @@ workflows:
 
           if [ ! -x "$GRADLE_BIN" ]; then
               echo "ERROR: Gradle executable not found."
-              echo "Expected: $GRADLE_BIN"
               exit 1
           fi
 
-          echo "Starting Gradle ${GRADLE_VERSION}..."
           exec "$GRADLE_BIN" "$@"
           GRADLE_WRAPPER
 
           chmod 755 android/gradlew
 
-          echo "Checking Gradle launcher format:"
-          head -n 1 android/gradlew
-          od -An -t x1 -N 4 android/gradlew
+          tr -d '\r' < android/gradlew > android/gradlew.tmp
+          mv android/gradlew.tmp android/gradlew
+          chmod 755 android/gradlew
 
-          echo "Checking shell syntax:"
           /bin/sh -n android/gradlew
 
-          echo "Testing actual Gradle execution:"
+          echo "Testing Gradle:"
           ./android/gradlew --version
 
-          echo "Gradle launcher verification successful."
+      - name: Verify Android Toolchain
+        script: |
+          set -eu
+
+          echo "Checking Gradle version..."
+          ./android/gradlew --version
+
+          echo "Checking Java version..."
+          "$JAVA_HOME/bin/java" -version
+
+          echo "Checking Android plugin versions..."
+          grep "com.android.application" android/settings.gradle
+          grep "org.jetbrains.kotlin.android" android/settings.gradle
 
       - name: Build Android APK
         script: |
