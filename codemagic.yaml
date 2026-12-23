@@ -1,3 +1,4 @@
+
 workflows:
   umrah-manager-android-release:
     name: Umrah Manager Android Release
@@ -56,17 +57,48 @@ workflows:
         script: |
           set -eu
 
-          test -f pubspec.yaml
-          test -f android/settings.gradle
-          test -f android/app/build.gradle
-          test -f android/gradle/wrapper/gradle-wrapper.properties
-          test -x android/gradlew
+          check_file() {
+            if [ ! -f "$1" ]; then
+              echo "ERROR: Missing file: $1"
+              exit 1
+            fi
+            echo "OK: $1"
+          }
+
+          check_file "pubspec.yaml"
+          check_file "android/settings.gradle"
+          check_file "android/app/build.gradle"
+          check_file "android/gradle/wrapper/gradle-wrapper.properties"
+          check_file "android/gradlew"
+
+          echo "Checking Gradle launcher permissions..."
+          chmod +x android/gradlew
+
+          if [ ! -x android/gradlew ]; then
+            echo "ERROR: android/gradlew is not executable"
+            exit 1
+          fi
+
+          echo "Checking Gradle launcher syntax..."
           /bin/sh -n android/gradlew
 
-          echo "Checking Android tool versions..."
-          grep "com.android.application" android/settings.gradle
-          grep "org.jetbrains.kotlin.android" android/settings.gradle
-          grep "distributionUrl" android/gradle/wrapper/gradle-wrapper.properties
+          echo "Checking Android plugin configuration..."
+          grep -q "com.android.application" android/settings.gradle || {
+            echo "ERROR: Android application plugin is missing"
+            exit 1
+          }
+
+          grep -q "org.jetbrains.kotlin.android" android/settings.gradle || {
+            echo "ERROR: Kotlin Android plugin is missing"
+            exit 1
+          }
+
+          grep -q "distributionUrl" android/gradle/wrapper/gradle-wrapper.properties || {
+            echo "ERROR: Gradle distributionUrl is missing"
+            exit 1
+          }
+
+          echo "SUCCESS: All project files verified."
 
       - name: Get Dependencies
         script: |
