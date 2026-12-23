@@ -69,6 +69,33 @@ workflows:
           set -e
           flutter test
 
+      - name: Fix Gradle Wrapper Permissions and Format
+        script: |
+          set -e
+
+          echo "Checking Gradle wrapper..."
+
+          if [ ! -f android/gradlew ]; then
+            echo "ERROR: android/gradlew not found"
+            exit 1
+          fi
+
+          tr -d '\r' < android/gradlew > android/gradlew.tmp
+          mv android/gradlew.tmp android/gradlew
+
+          chmod 755 android/gradlew
+
+          echo "Gradle wrapper first line:"
+          head -n 1 android/gradlew
+
+          echo "Gradle wrapper permissions:"
+          ls -l android/gradlew
+
+          echo "Checking shell syntax..."
+          /bin/sh -n android/gradlew
+
+          echo "Gradle wrapper is ready."
+
       - name: Build Android APK
         script: |
           set -e
