@@ -1,22 +1,47 @@
-#!/usr/bin/env sh
-# Lightweight wrapper: downloads the pinned Gradle distribution when it is not cached.
-set -eu
-APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-GRADLE_VERSION="8.13"
-DIST_NAME="gradle-${GRADLE_VERSION}-all"
-GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
-CACHE_DIR="${GRADLE_USER_HOME}/umrah-manager-distributions"
-GRADLE_HOME="${CACHE_DIR}/${DIST_NAME}"
 
-if [ ! -x "${GRADLE_HOME}/bin/gradle" ]; then
-  mkdir -p "${CACHE_DIR}"
-  ARCHIVE="${CACHE_DIR}/${DIST_NAME}.zip"
-  if [ ! -f "${ARCHIVE}" ]; then
-    echo "Downloading Gradle ${GRADLE_VERSION}..."
-    curl --fail --location --retry 3 \
-      "https://services.gradle.org/distributions/${DIST_NAME}.zip" \
-      --output "${ARCHIVE}"
-  fi
-  unzip -q -o "${ARCHIVE}" -d "${CACHE_DIR}"
+#!/usr/bin/env sh
+
+set -eu
+
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+GRADLE_VERSION="8.13"
+ARCHIVE_NAME="gradle-${GRADLE_VERSION}-all"
+GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+
+CACHE_DIR="${GRADLE_USER_HOME}/umrah-manager-distributions"
+
+# Gradle extracts into gradle-8.13, not gradle-8.13-all.
+GRADLE_HOME="${CACHE_DIR}/gradle-${GRADLE_VERSION}"
+GRADLE_BIN="${GRADLE_HOME}/bin/gradle"
+
+ARCHIVE="${CACHE_DIR}/${ARCHIVE_NAME}.zip"
+DOWNLOAD_URL="https://services.gradle.org/distributions/${ARCHIVE_NAME}.zip"
+
+mkdir -p "$CACHE_DIR"
+
+if [ ! -x "$GRADLE_BIN" ]; then
+    echo "Gradle ${GRADLE_VERSION} is not installed."
+
+    if [ ! -f "$ARCHIVE" ]; then
+        echo "Downloading Gradle ${GRADLE_VERSION}..."
+
+        curl --fail --location --retry 3 \
+            "$DOWNLOAD_URL" \
+            --output "$ARCHIVE"
+    fi
+
+    echo "Extracting Gradle..."
+
+    unzip -q -o "$ARCHIVE" -d "$CACHE_DIR"
+
+    if [ ! -x "$GRADLE_BIN" ]; then
+        echo "ERROR: Gradle executable was not found after extraction."
+        echo "Expected path: $GRADLE_BIN"
+        exit 1
+    fi
 fi
-exec "${GRADLE_HOME}/bin/gradle" "$@"
+
+echo "Using Gradle ${GRADLE_VERSION}"
+
+exec "$GRADLE_BIN" "$@"
