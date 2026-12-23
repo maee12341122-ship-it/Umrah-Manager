@@ -39,3 +39,41 @@ android {
 flutter {
     source '../..'
 }
+
+/*
+ * Flutter CLI expects release APKs under build/app/outputs/flutter-apk.
+ * With the modern AGP plugin DSL, AGP can produce the APK under
+ * build/app/outputs/apk/release without Flutter's usual copy step.
+ * Configure the task lazily so it also works when AGP creates the task later.
+ */
+tasks.configureEach { task ->
+    if (task.name == 'assembleRelease') {
+        task.doLast {
+            File apkOutputDir = layout.buildDirectory.dir('outputs/apk/release').get().asFile
+            File flutterOutputDir = layout.buildDirectory.dir('outputs/flutter-apk').get().asFile
+
+            if (apkOutputDir.exists()) {
+                List<File> apkFiles = fileTree(apkOutputDir).matching {
+                    include '**/*.apk'
+                }.files.toList()
+
+                if (!apkFiles.isEmpty()) {
+                    flutterOutputDir.mkdirs()
+                    apkFiles.each { File apk ->
+                        File destination = new File(flutterOutputDir, 'app-release.apk')
+                        java.nio.file.Files.copy(
+                            apk.toPath(),
+                            destination.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                        )
+                        println("Flutter APK output synchronized: ${destination}")
+                    }
+                } else {
+                    println("No APK found in ${apkOutputDir}; Flutter will report the build result.")
+                }
+            } else {
+                println("APK output directory does not exist: ${apkOutputDir}")
+            }
+        }
+    }
+}
