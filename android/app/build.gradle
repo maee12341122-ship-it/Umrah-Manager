@@ -38,35 +38,3 @@ android {
 flutter {
     source '../..'
 }
-
-tasks.configureEach { task ->
-    if (task.name == 'assembleRelease') {
-        task.doLast {
-            File apkOutputDir = layout.buildDirectory.dir('outputs/apk/release').get().asFile
-            File flutterOutputDir = layout.buildDirectory.dir('outputs/flutter-apk').get().asFile
-
-            if (!apkOutputDir.exists()) {
-                throw new GradleException("Release APK output directory was not created: ${apkOutputDir}")
-            }
-
-            List<File> apkFiles = fileTree(apkOutputDir).matching {
-                include '**/*.apk'
-            }.files.toList()
-
-            if (apkFiles.isEmpty()) {
-                throw new GradleException("No release APK exists in ${apkOutputDir}")
-            }
-
-            flutterOutputDir.mkdirs()
-            File sourceApk = apkFiles.find { it.name == 'app-release.apk' } ?: apkFiles.first()
-            File destination = new File(flutterOutputDir, 'app-release.apk')
-
-            java.nio.file.Files.copy(
-                sourceApk.toPath(),
-                destination.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            )
-            println("Flutter APK output synchronized: ${destination.absolutePath}")
-        }
-    }
-}
