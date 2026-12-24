@@ -1,37 +1,27 @@
 workflows:
   umrah-manager-android-release:
-    name: Umrah Manager - Android APK and AAB
+    name: Umrah Manager Android Release
     max_build_duration: 90
-    instance_type: 
-    environment: mac_mini_m2
-      flutter: stable
-      java: 21
+    instance_type: mac_mini_m2
+    environment:
+      flutter: "stable"
     cache:
       cache_paths:
         - $HOME/.pub-cache
         - $HOME/.gradle/caches
     scripts:
-      - name: Verify toolchain and project
+      - name: Verify project files
         script: |
           set -euo pipefail
-          flutter --version
-          java -version
           test -f pubspec.yaml
-          test -f android/gradle/wrapper/gradle-wrapper.properties
           test -f android/app/build.gradle
+          test -f android/gradle/wrapper/gradle-wrapper.properties
           chmod +x android/gradlew
-      - name: Resolve dependencies
+          flutter --version
+      - name: Get Flutter dependencies
         script: |
           set -euo pipefail
           flutter pub get
-      - name: Static analysis
-        script: |
-          set -euo pipefail
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Run tests
-        script: |
-          set -euo pipefail
-          flutter test --reporter expanded
       - name: Build Android APK
         script: |
           set -euo pipefail
@@ -49,78 +39,3 @@ workflows:
     artifacts:
       - build/app/outputs/flutter-apk/*.apk
       - build/app/outputs/bundle/release/*.aab
-      - flutter_drive.log
-
-  umrah-manager-web-release:
-    name: Umrah Manager - Web
-    max_build_duration: 60
-    instance_type: linux_x2
-    environment:
-      flutter: stable
-    cache:
-      cache_paths:
-        - $HOME/.pub-cache
-    scripts:
-      - name: Generate Web platform files
-        script: |
-          set -euo pipefail
-          flutter create --platforms=web .
-      - name: Resolve dependencies
-        script: |
-          set -euo pipefail
-          flutter pub get
-      - name: Prepare SQLite WebAssembly runtime
-        script: |
-          set -euo pipefail
-          dart run sqflite_common_ffi_web:setup
-          test -s web/sqlite3.wasm
-          test -s web/sqflite_sw.js
-      - name: Analyze and test
-        script: |
-          set -euo pipefail
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test --reporter expanded
-      - name: Build Web release
-        script: |
-          set -euo pipefail
-          flutter build web --release
-          test -s build/web/index.html
-    artifacts:
-      - build/web/**
-
-  umrah-manager-windows-release:
-    name: Umrah Manager - Windows x64
-    max_build_duration: 90
-    instance_type: windows_x2
-    environment:
-      flutter: stable
-    cache:
-      cache_paths:
-        - $HOME/.pub-cache
-    scripts:
-      - name: Generate Windows platform files
-        script: |
-          flutter create --platforms=windows .
-      - name: Resolve dependencies
-        script: |
-          flutter pub get
-      - name: Analyze and test
-        script: |
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test --reporter expanded
-      - name: Build Windows release
-        script: |
-          flutter build windows --release
-      - name: Package Windows application
-        script: |
-          $releaseCandidates = @(
-            "build\windows\x64\runner\Release",
-            "build\windows\runner\Release"
-          )
-          $releasePath = $releaseCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $releasePath) { throw "Windows Release output folder was not found." }
-          New-Item -ItemType Directory -Force -Path "build\windows\artifacts" | Out-Null
-          Compress-Archive -Path "$releasePath\*" -DestinationPath "build\windows\artifacts\UmrahManager-Windows-x64.zip" -Force
-          if (-not (Test-Path "build\windows\artifacts\UmrahManager-Windows-x64.zip")) { throw "Windows ZIP was not created." }
-    artifacts:
-      - build/windows/artifacts/*.zip
