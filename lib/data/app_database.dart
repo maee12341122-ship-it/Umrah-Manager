@@ -44,11 +44,11 @@ class AppDatabase {
     final dbPath = p.join(documents.path, 'umrah_manager_local.db');
     _database = await openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _createSchema,
+      onUpgrade: _onUpgrade,
     );
-    await _seedDemoDataIfEmpty();
   }
 
   Future<Database> get _db async {
@@ -76,7 +76,8 @@ class AppDatabase {
         file_status TEXT NOT NULL DEFAULT 'نشط',
         application_status TEXT NOT NULL DEFAULT 'جديد',
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        archived_at TEXT
       )
     ''');
     await db.execute('CREATE INDEX idx_pilgrims_name ON pilgrims(full_name)');
@@ -85,6 +86,7 @@ class AppDatabase {
     await db.execute('CREATE INDEX idx_pilgrims_phone_hash ON pilgrims(phone_hash)');
     await db.execute('CREATE INDEX idx_pilgrims_status ON pilgrims(application_status)');
     await db.execute('CREATE INDEX idx_pilgrims_travel_date ON pilgrims(travel_date)');
+    await db.execute('CREATE INDEX idx_pilgrims_archived_at ON pilgrims(archived_at)');
 
     await db.execute('''
       CREATE TABLE email_accounts (
@@ -159,7 +161,7 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE audit_logs (
         id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'local-admin',
+        user_id TEXT NOT NULL DEFAULT 'unattributed-local-session',
         action TEXT NOT NULL,
         entity_type TEXT NOT NULL,
         entity_id TEXT NOT NULL DEFAULT '',
@@ -178,108 +180,64 @@ class AppDatabase {
     await db.insert('settings', {'setting_key': 'last_file_counter', 'setting_value': '0'});
     await db.insert('settings', {'setting_key': 'nusuk_integration_enabled', 'setting_value': '0'});
     await db.insert('settings', {'setting_key': 'gmail_integration_enabled', 'setting_value': '0'});
-    await db.insert('settings', {'setting_key': 'demo_data_seeded', 'setting_value': '0'});
-    await db.insert('users', {
-      'id': 'local-admin',
-      'display_name': 'مدير محلي تجريبي',
-      'email': '',
-      'role': 'مدير',
-      'active': 1,
-      'created_at': DateTime.now().toIso8601String(),
-    });
   }
 
-  Future<void> _seedDemoDataIfEmpty() async {
-    final db = await _db;
-    final seedSetting = await db.query(
-      'settings',
-      columns: ['setting_value'],
-      where: 'setting_key = ?',
-      whereArgs: ['demo_data_seeded'],
-      limit: 1,
-    );
-    if (seedSetting.isNotEmpty && seedSetting.first['setting_value'] == '1') return;
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('ALTER TABLE pilgrims ADD COLUMN archived_at TEXT');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_pilgrims_archived_at ON pilgrims(archived_at)',
+      );
 
-    final rows = await db.rawQuery('SELECT COUNT(*) AS total FROM pilgrims');
-    final total = (rows.first['total'] as int?) ?? 0;
-    if (total > 0) {
+      // Archive only the four exact sample records created by the old seeder.
+      // They are retained in the database and can be restored from the archive.
+      final migrationTime = DateTime.now().toIso8601String();
+      await db.delete(
+        'users',
+        where: 'id = ? AND display_name = ?',
+        whereArgs: ['local-admin', 'مدير محلي تجريبي'],
+      );
       await db.update(
-        'settings',
-        {'setting_value': '1'},
-        where: 'setting_key = ?',
-        whereArgs: ['demo_data_seeded'],
+        'audit_logs',
+        {'user_id': 'unattributed-local-session'},
+        where: 'user_id = ?',
+        whereArgs: ['local-admin'],
       );
-      return;
-    }
-
-    final demo = <Map<String, String>>[
-      {
-        'name': 'أحمد محمد سالم (تجريبي)',
-        'passport': 'DEMO-P-000001',
-        'nationality': 'يمني',
-        'phone': '+00000000001',
-        'travel': _dateFromNow(9),
-        'status': 'قيد المعالجة',
-      },
-      {
-        'name': 'سارة عبدالله حسن (تجريبي)',
-        'passport': 'DEMO-P-000002',
-        'nationality': 'مصري',
-        'phone': '+00000000002',
-        'travel': _dateFromNow(14),
-        'status': 'بانتظار التحقق',
-      },
-      {
-        'name': 'خالد علي محمود (تجريبي)',
-        'passport': 'DEMO-P-000003',
-        'nationality': 'أردني',
-        'phone': '+00000000003',
-        'travel': _dateFromNow(3),
-        'status': 'مكتمل',
-      },
-      {
-        'name': 'مريم صالح عمر (تجريبي)',
-        'passport': 'DEMO-P-000004',
-        'nationality': 'يمني',
-        'phone': '+00000000004',
-        'travel': _dateFromNow(20),
-        'status': 'يحتاج إلى مراجعة',
-      },
-    ];
-
-    for (var index = 0; index < demo.length; index++) {
-      final item = demo[index];
-      await createPilgrim(
-        Pilgrim(
-          id: '',
-          fileNumber: '',
-          fullName: item['name']!,
-          passportNumber: item['passport']!,
-          nationality: item['nationality']!,
-          phone: item['phone']!,
-          email: '',
-          dateOfBirth: '',
-          travelDate: item['travel']!,
-          passportExpiry: '',
-          notes: 'بيانات وهمية للاختبار فقط - لا تمثل شخصاً حقيقياً.',
-          fileStatus: 'نشط',
-          applicationStatus: item['status']!,
-          createdAt: '',
-          updatedAt: '',
-        ),
-        actor: 'seed',
+      final legacySamples = await db.query(
+        'pilgrims',
+        columns: ['id', 'file_number'],
+        where: "full_name IN (?, ?, ?, ?) AND notes = ? AND archived_at IS NULL",
+        whereArgs: [
+          'أحمد محمد سالم (تجريبي)',
+          'سارة عبدالله حسن (تجريبي)',
+          'خالد علي محمود (تجريبي)',
+          'مريم صالح عمر (تجريبي)',
+          'بيانات وهمية للاختبار فقط - لا تمثل شخصاً حقيقياً.',
+        ],
       );
+      for (final row in legacySamples) {
+        final id = row['id'] as String;
+        final fileNumber = row['file_number'] as String? ?? '';
+        await db.update(
+          'pilgrims',
+          {'archived_at': migrationTime},
+          where: 'id = ? AND archived_at IS NULL',
+          whereArgs: [id],
+        );
+        await db.insert('audit_logs', {
+          'id': newUuid(),
+          'user_id': 'system-migration',
+          'action': 'أرشفة سجل تجريبي قديم أثناء التحديث',
+          'entity_type': 'pilgrim',
+          'entity_id': id,
+          'details': fileNumber,
+          'created_at': migrationTime,
+        });
+      }
     }
-    await db.update(
-      'settings',
-      {'setting_value': '1'},
-      where: 'setting_key = ?',
-      whereArgs: ['demo_data_seeded'],
-    );
   }
 
-  String _dateFromNow(int days) =>
-      DateTime.now().add(Duration(days: days)).toIso8601String().split('T').first;
+  // New installations are intentionally initialized without demo records or users.
 
   Future<String> _nextFileNumber(Transaction txn) async {
     final row = await txn.query(
@@ -301,7 +259,10 @@ class AppDatabase {
     return 'UMR-${next.toString().padLeft(6, '0')}';
   }
 
-  Future<Pilgrim> createPilgrim(Pilgrim pilgrim, {String actor = 'local-admin'}) async {
+  Future<Pilgrim> createPilgrim(
+    Pilgrim pilgrim, {
+    String actor = 'unattributed-local-session',
+  }) async {
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     final id = newUuid();
@@ -312,9 +273,7 @@ class AppDatabase {
       fileNumber = pilgrim.fileNumber.isEmpty
           ? await _nextFileNumber(txn)
           : pilgrim.fileNumber;
-      email = pilgrim.email.trim().isEmpty
-          ? 'umr-${fileNumber.substring(4).toLowerCase()}@example.invalid'
-          : pilgrim.email.trim();
+      email = pilgrim.email.trim();
 
       final passportHash = _crypto.blindIndex('passport', pilgrim.passportNumber);
       final phoneHash = _crypto.blindIndex('phone', pilgrim.phone);
@@ -336,15 +295,18 @@ class AppDatabase {
         'application_status': pilgrim.applicationStatus,
         'created_at': now,
         'updated_at': now,
+        'archived_at': null,
       });
-      await txn.insert('email_accounts', {
-        'id': newUuid(),
-        'pilgrim_id': id,
-        'email': email,
-        'status': _emailStatus(email),
-        'last_message_at': '',
-        'created_at': now,
-      });
+      if (email.isNotEmpty) {
+        await txn.insert('email_accounts', {
+          'id': newUuid(),
+          'pilgrim_id': id,
+          'email': email,
+          'status': _emailStatus(email),
+          'last_message_at': '',
+          'created_at': now,
+        });
+      }
       await _insertAudit(
         txn,
         actor: actor,
@@ -380,12 +342,13 @@ class AppDatabase {
     return rows.isNotEmpty;
   }
 
-  Future<void> updatePilgrim(Pilgrim pilgrim, {String actor = 'local-admin'}) async {
+  Future<void> updatePilgrim(
+    Pilgrim pilgrim, {
+    String actor = 'unattributed-local-session',
+  }) async {
     final db = await _db;
     final now = DateTime.now().toIso8601String();
-    final email = pilgrim.email.trim().isEmpty
-        ? 'umr-${pilgrim.fileNumber.substring(4).toLowerCase()}@example.invalid'
-        : pilgrim.email.trim();
+    final email = pilgrim.email.trim();
     await db.transaction((txn) async {
       await txn.update(
         'pilgrims',
@@ -415,7 +378,13 @@ class AppDatabase {
         whereArgs: [pilgrim.id],
         limit: 1,
       );
-      if (existingEmail.isEmpty) {
+      if (email.isEmpty) {
+        await txn.delete(
+          'email_accounts',
+          where: 'pilgrim_id = ?',
+          whereArgs: [pilgrim.id],
+        );
+      } else if (existingEmail.isEmpty) {
         await txn.insert('email_accounts', {
           'id': newUuid(),
           'pilgrim_id': pilgrim.id,
@@ -442,27 +411,85 @@ class AppDatabase {
     });
   }
 
-  Future<void> deletePilgrim(String id, {String actor = 'local-admin'}) async {
+  Future<void> archivePilgrim(
+    String id, {
+    String actor = 'unattributed-local-session',
+  }) async {
     final db = await _db;
+    final now = DateTime.now().toIso8601String();
     await db.transaction((txn) async {
       final rows = await txn.query(
         'pilgrims',
-        columns: ['file_number'],
+        columns: ['file_number', 'archived_at'],
         where: 'id = ?',
         whereArgs: [id],
         limit: 1,
       );
-      final fileNumber = rows.isEmpty ? '' : (rows.first['file_number'] as String? ?? '');
-      await txn.delete('pilgrims', where: 'id = ?', whereArgs: [id]);
+      if (rows.isEmpty || rows.first['archived_at'] != null) return;
+      final fileNumber = rows.first['file_number'] as String? ?? '';
+      await txn.update(
+        'pilgrims',
+        {'archived_at': now, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
       await _insertAudit(
         txn,
         actor: actor,
-        action: 'حذف ملف',
+        action: 'أرشفة ملف',
         entityId: id,
         details: fileNumber,
-        createdAt: DateTime.now().toIso8601String(),
+        createdAt: now,
       );
     });
+  }
+
+  Future<void> restorePilgrim(
+    String id, {
+    String actor = 'unattributed-local-session',
+  }) async {
+    final db = await _db;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'pilgrims',
+        columns: ['file_number', 'archived_at'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty || rows.first['archived_at'] == null) return;
+      final fileNumber = rows.first['file_number'] as String? ?? '';
+      await txn.update(
+        'pilgrims',
+        {'archived_at': null, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await _insertAudit(
+        txn,
+        actor: actor,
+        action: 'استعادة ملف من الأرشيف',
+        entityId: id,
+        details: fileNumber,
+        createdAt: now,
+      );
+    });
+  }
+
+  Future<List<Pilgrim>> getArchivedPilgrims({int limit = 200}) async {
+    final db = await _db;
+    final rows = await db.query(
+      'pilgrims',
+      where: 'archived_at IS NOT NULL',
+      orderBy: 'archived_at DESC',
+      limit: limit,
+    );
+    final result = <Pilgrim>[];
+    for (final row in rows) {
+      result.add(await _toPilgrim(row));
+    }
+    return result;
   }
 
   ({String? where, List<Object?>? args}) _buildPilgrimFilter({
@@ -509,7 +536,9 @@ class AppDatabase {
     final filter = _buildPilgrimFilter(search: search, status: status);
     final rows = await db.query(
       'pilgrims',
-      where: filter.where,
+      where: filter.where == null
+          ? 'archived_at IS NULL'
+          : 'archived_at IS NULL AND ${filter.where}',
       whereArgs: filter.args,
       orderBy: 'updated_at DESC',
       limit: limit,
@@ -527,8 +556,8 @@ class AppDatabase {
     final db = await _db;
     final filter = _buildPilgrimFilter(search: search, status: status);
     final rows = await db.rawQuery(
-      'SELECT COUNT(*) AS total FROM pilgrims'
-      '${filter.where == null ? '' : ' WHERE ${filter.where}'}',
+      'SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL'
+      '${filter.where == null ? '' : ' AND ${filter.where}'}',
       filter.args,
     );
     return (rows.first['total'] as int?) ?? 0;
@@ -536,7 +565,12 @@ class AppDatabase {
 
   Future<List<Pilgrim>> getRecentPilgrims({int limit = 5}) async {
     final db = await _db;
-    final rows = await db.query('pilgrims', orderBy: 'created_at DESC', limit: limit);
+    final rows = await db.query(
+      'pilgrims',
+      where: 'archived_at IS NULL',
+      orderBy: 'created_at DESC',
+      limit: limit,
+    );
     final result = <Pilgrim>[];
     for (final row in rows) {
       result.add(await _toPilgrim(row));
@@ -571,27 +605,35 @@ class AppDatabase {
       return (rows.first['total'] as int?) ?? 0;
     }
 
-    final total = await count('SELECT COUNT(*) AS total FROM pilgrims');
+    final total = await count('SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL');
     final newCount = await count(
-      "SELECT COUNT(*) AS total FROM pilgrims WHERE application_status IN ('جديد','بانتظار التحقق')",
+      "SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL AND application_status IN ('جديد','بانتظار التحقق')",
     );
     final processing = await count(
-      "SELECT COUNT(*) AS total FROM pilgrims WHERE application_status = 'قيد المعالجة'",
+      "SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL AND application_status = 'قيد المعالجة'",
     );
     final completed = await count(
-      "SELECT COUNT(*) AS total FROM pilgrims WHERE application_status = 'مكتمل'",
+      "SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL AND application_status = 'مكتمل'",
     );
     final delayed = await count(
-      "SELECT COUNT(*) AS total FROM pilgrims WHERE application_status IN ('مرفوض','يحتاج إلى مراجعة')",
+      "SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL AND application_status IN ('مرفوض','يحتاج إلى مراجعة')",
     );
-    final permits = await count("SELECT COUNT(*) AS total FROM permits WHERE status = 'صادر'");
-    final messages = await count('SELECT COUNT(*) AS total FROM email_messages');
+    final permits = await count(
+      "SELECT COUNT(*) AS total FROM permits p "
+      "INNER JOIN pilgrims g ON g.id = p.pilgrim_id "
+      "WHERE p.status = 'صادر' AND g.archived_at IS NULL",
+    );
+    final messages = await count(
+      'SELECT COUNT(*) AS total FROM email_messages m '
+      'LEFT JOIN pilgrims g ON g.id = m.pilgrim_id '
+      'WHERE m.pilgrim_id IS NULL OR g.archived_at IS NULL',
+    );
     final today = await count(
-      "SELECT COUNT(*) AS total FROM pilgrims WHERE substr(created_at,1,10) = ?",
+      "SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL AND substr(created_at,1,10) = ?",
       [DateTime.now().toIso8601String().substring(0, 10)],
     );
     final month = await count(
-      "SELECT COUNT(*) AS total FROM pilgrims WHERE substr(created_at,1,7) = ?",
+      "SELECT COUNT(*) AS total FROM pilgrims WHERE archived_at IS NULL AND substr(created_at,1,7) = ?",
       [DateTime.now().toIso8601String().substring(0, 7)],
     );
     return DashboardStats(
@@ -627,8 +669,8 @@ class AppDatabase {
   }
 
   String _emailStatus(String email) {
-    if (email.endsWith('@example.invalid')) return 'عنوان تجريبي - غير مفعّل';
-    return 'عنوان مرتبط يدوياً - التكامل غير مفعّل';
+    if (email.trim().isEmpty) return 'غير مرتبط';
+    return 'عنوان مسجل - لم يتم تفعيل استقبال الرسائل';
   }
 
   Future<void> close() async {
