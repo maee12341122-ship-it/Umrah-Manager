@@ -5,7 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Encrypts passport and phone data before it is written to SQLite.
-/// The AES key is stored in Android/iOS secure storage, not in the database.
+/// The AES key is stored through the platform secure-storage backend, not in SQLite.
 class CryptoService {
   CryptoService._();
 
