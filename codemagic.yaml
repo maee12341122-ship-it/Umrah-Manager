@@ -2,8 +2,8 @@ workflows:
   umrah-manager-android-release:
     name: Umrah Manager - Android APK and AAB
     max_build_duration: 90
-    instance_type: linux_x2
-    environment:
+    instance_type: 
+    environment: mac_mini_m2
       flutter: stable
       java: 21
     cache:
