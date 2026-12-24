@@ -1,7 +1,7 @@
 name: umrah_manager
-description: تطبيق لإدارة ملفات المعتمرين مع تحسينات سلامة البيانات والأرشفة.
+description: تطبيق إدارة ملفات المعتمرين والطلبات والتصاريح، مع تخزين محلي مشفر.
 publish_to: 'none'
-version: 1.1.0+2
+version: 2.1.0+3
 
 environment:
   sdk: '>=3.13.0 <4.0.0'
@@ -14,6 +14,8 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   sqflite: ^2.4.8
+  sqflite_common_ffi: ^2.4.8
+  sqflite_common_ffi_web: ^1.3.2
   path: ^1.9.1
   path_provider: ^2.1.7
   csv: ^8.1.0

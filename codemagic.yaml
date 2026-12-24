@@ -1,81 +1,126 @@
 workflows:
   umrah-manager-android-release:
-    name: Umrah Manager Android Release
-    max_build_duration: 60
-    instance_type: mac_mini_m2
+    name: Umrah Manager - Android APK and AAB
+    max_build_duration: 90
+    instance_type: linux_x2
     environment:
-      flutter: 3.50.4
+      flutter: stable
       java: 21
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/.gradle/caches
     scripts:
-      - name: Verify Build Environment
+      - name: Verify toolchain and project
         script: |
-          set -eu
-          test -n "${JAVA_HOME:-}" || { echo "ERROR: JAVA_HOME is missing"; exit 1; }
-          test -x "$JAVA_HOME/bin/java" || { echo "ERROR: Java executable not found"; exit 1; }
-          "$JAVA_HOME/bin/java" -version
+          set -euo pipefail
           flutter --version
-
-      - name: Configure Flutter Java
-        script: |
-          set -eu
-          flutter config --jdk-dir="$JAVA_HOME"
-          flutter doctor -v
-
-      - name: Verify Project Files
-        script: |
-          set -eu
-          for file in pubspec.yaml android/settings.gradle android/build.gradle android/app/build.gradle android/gradle/wrapper/gradle-wrapper.properties android/gradlew; do
-            test -f "$file" || { echo "ERROR: Missing file: $file"; exit 1; }
-            echo "OK: $file"
-          done
+          java -version
+          test -f pubspec.yaml
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+          test -f android/app/build.gradle
           chmod +x android/gradlew
-          /bin/sh -n android/gradlew
-          grep -q "com.android.application" android/settings.gradle
-          grep -q "org.jetbrains.kotlin.android" android/settings.gradle
-          grep -q "distributionUrl" android/gradle/wrapper/gradle-wrapper.properties
-
-      - name: Get Dependencies
+      - name: Resolve dependencies
         script: |
-          set -eu
+          set -euo pipefail
           flutter pub get
-
-      - name: Analyze Project
+      - name: Static analysis
         script: |
-          set -eu
+          set -euo pipefail
           flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Run Tests
+      - name: Run tests
         script: |
-          set -eu
-          flutter test
-
-      - name: Verify Android Toolchain
-        script: |
-          set -eu
-          ./android/gradlew --version
-          "$JAVA_HOME/bin/java" -version
-
+          set -euo pipefail
+          flutter test --reporter expanded
       - name: Build Android APK
         script: |
-          set -eu
+          set -euo pipefail
           flutter build apk --release
           APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
-          test -s "$APK_PATH" || {
-            echo "ERROR: Expected APK missing or empty: $APK_PATH"
-            find build android/app/build -type f -name '*.apk' -print 2>/dev/null || true
-            exit 1
-          }
-          echo "Verified APK:"
+          test -s "$APK_PATH"
           ls -lh "$APK_PATH"
-          echo "WARNING: android/app/build.gradle currently uses debug signing. This artifact is not ready for Google Play or customer production deployment."
-
       - name: Build Android App Bundle
         script: |
-          set -eu
+          set -euo pipefail
           flutter build appbundle --release
-          echo "WARNING: android/app/build.gradle currently uses debug signing. Configure the organization's production keystore before publishing."
-
+          AAB_PATH="build/app/outputs/bundle/release/app-release.aab"
+          test -s "$AAB_PATH"
+          ls -lh "$AAB_PATH"
     artifacts:
       - build/app/outputs/flutter-apk/*.apk
       - build/app/outputs/bundle/release/*.aab
       - flutter_drive.log
+
+  umrah-manager-web-release:
+    name: Umrah Manager - Web
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      flutter: stable
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+    scripts:
+      - name: Generate Web platform files
+        script: |
+          set -euo pipefail
+          flutter create --platforms=web .
+      - name: Resolve dependencies
+        script: |
+          set -euo pipefail
+          flutter pub get
+      - name: Prepare SQLite WebAssembly runtime
+        script: |
+          set -euo pipefail
+          dart run sqflite_common_ffi_web:setup
+          test -s web/sqlite3.wasm
+          test -s web/sqflite_sw.js
+      - name: Analyze and test
+        script: |
+          set -euo pipefail
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test --reporter expanded
+      - name: Build Web release
+        script: |
+          set -euo pipefail
+          flutter build web --release
+          test -s build/web/index.html
+    artifacts:
+      - build/web/**
+
+  umrah-manager-windows-release:
+    name: Umrah Manager - Windows x64
+    max_build_duration: 90
+    instance_type: windows_x2
+    environment:
+      flutter: stable
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+    scripts:
+      - name: Generate Windows platform files
+        script: |
+          flutter create --platforms=windows .
+      - name: Resolve dependencies
+        script: |
+          flutter pub get
+      - name: Analyze and test
+        script: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test --reporter expanded
+      - name: Build Windows release
+        script: |
+          flutter build windows --release
+      - name: Package Windows application
+        script: |
+          $releaseCandidates = @(
+            "build\windows\x64\runner\Release",
+            "build\windows\runner\Release"
+          )
+          $releasePath = $releaseCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $releasePath) { throw "Windows Release output folder was not found." }
+          New-Item -ItemType Directory -Force -Path "build\windows\artifacts" | Out-Null
+          Compress-Archive -Path "$releasePath\*" -DestinationPath "build\windows\artifacts\UmrahManager-Windows-x64.zip" -Force
+          if (-not (Test-Path "build\windows\artifacts\UmrahManager-Windows-x64.zip")) { throw "Windows ZIP was not created." }
+    artifacts:
+      - build/windows/artifacts/*.zip
