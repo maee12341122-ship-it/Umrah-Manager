@@ -6,14 +6,10 @@ workflows:
     environment:
       flutter: 3.50.4
       java: 21
-      groups:
-        - UMRAH_MANAGER
     scripts:
-      - name: Verify Environment and Supabase
+      - name: Verify Build Environment
         script: |
           set -eu
-          test -n "${SUPABASE_URL:-}" || { echo "ERROR: SUPABASE_URL is missing"; exit 1; }
-          test -n "${SUPABASE_PUBLISHABLE_KEY:-}" || { echo "ERROR: SUPABASE_PUBLISHABLE_KEY is missing"; exit 1; }
           test -n "${JAVA_HOME:-}" || { echo "ERROR: JAVA_HOME is missing"; exit 1; }
           test -x "$JAVA_HOME/bin/java" || { echo "ERROR: Java executable not found"; exit 1; }
           "$JAVA_HOME/bin/java" -version
@@ -62,9 +58,7 @@ workflows:
       - name: Build Android APK
         script: |
           set -eu
-          flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build apk --release
           APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$APK_PATH" || {
             echo "ERROR: Expected APK missing or empty: $APK_PATH"
@@ -73,13 +67,13 @@ workflows:
           }
           echo "Verified APK:"
           ls -lh "$APK_PATH"
+          echo "WARNING: android/app/build.gradle currently uses debug signing. This artifact is not ready for Google Play or customer production deployment."
 
       - name: Build Android App Bundle
         script: |
           set -eu
-          flutter build appbundle --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          flutter build appbundle --release
+          echo "WARNING: android/app/build.gradle currently uses debug signing. Configure the organization's production keystore before publishing."
 
     artifacts:
       - build/app/outputs/flutter-apk/*.apk

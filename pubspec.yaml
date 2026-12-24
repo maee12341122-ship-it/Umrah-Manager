@@ -1,7 +1,7 @@
 name: umrah_manager
-description: تطبيق محلي لإدارة ملفات المعتمرين - نسخة تجريبية أولى.
+description: تطبيق لإدارة ملفات المعتمرين مع تحسينات سلامة البيانات والأرشفة.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: '>=3.13.0 <4.0.0'
