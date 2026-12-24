@@ -126,14 +126,14 @@ class _HomeScreenState extends State<HomeScreen> {
     _showSnack('تم نسخ البريد: ${pilgrim.email}');
   }
 
-  Future<void> _confirmAndDelete(Pilgrim pilgrim) async {
+  Future<void> _confirmAndArchive(Pilgrim pilgrim) async {
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB34B4B), size: 30),
-        title: const Text('حذف ملف المعتمر؟'),
+        icon: const Icon(Icons.archive_outlined, color: Color(0xFF986A1E), size: 30),
+        title: const Text('أرشفة ملف المعتمر؟'),
         content: Text(
-          'سيتم حذف ملف ${pilgrim.fullName} (${pilgrim.fileNumber}) والبيانات المرتبطة به من قاعدة البيانات المحلية.',
+          'سيتم إخفاء ملف ${pilgrim.fullName} (${pilgrim.fileNumber}) من القائمة النشطة، مع الاحتفاظ بالملف وطلباته وتصاريحه لاستعادته لاحقاً.',
         ),
         actions: [
           TextButton(
@@ -141,18 +141,76 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB34B4B)),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف الملف'),
+            child: const Text('أرشفة الملف'),
           ),
         ],
       ),
     );
     if (approved != true) return;
-    await AppDatabase.instance.deletePilgrim(pilgrim.id);
+    await AppDatabase.instance.archivePilgrim(pilgrim.id);
     if (!mounted) return;
     await _refreshAll();
-    _showSnack('تم حذف الملف وتسجيل العملية في سجل التدقيق');
+    _showSnack('تمت أرشفة الملف مع الاحتفاظ بجميع بياناته');
+  }
+
+  Future<void> _openArchive() async {
+    try {
+      final archived = await AppDatabase.instance.getArchivedPilgrims();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('أرشيف الملفات'),
+            content: SizedBox(
+              width: 480,
+              child: archived.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Text('لا توجد ملفات مؤرشفة.'),
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 420),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: archived.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final pilgrim = archived[index];
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(pilgrim.fullName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(pilgrim.fileNumber),
+                            trailing: IconButton(
+                              tooltip: 'استعادة الملف',
+                              icon: const Icon(Icons.restore_rounded, color: UmrahManagerApp.primary),
+                              onPressed: () async {
+                                await AppDatabase.instance.restorePilgrim(pilgrim.id);
+                                if (!dialogContext.mounted) return;
+                                Navigator.pop(dialogContext);
+                                await _refreshAll();
+                                _showSnack('تمت استعادة الملف ${pilgrim.fileNumber}');
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      _showSnack('تعذر فتح الأرشيف: $error');
+    }
   }
 
   Future<void> _showDetails(Pilgrim pilgrim) async {
@@ -224,9 +282,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     _detailRow('العنوان', pilgrim.email, ltr: true),
                     _detailRow(
                       'الحالة',
-                      pilgrim.email.endsWith('@example.invalid')
-                          ? 'تجريبي - غير مفعّل'
-                          : 'مرتبط يدوياً - غير متصل',
+                      pilgrim.email.isEmpty
+                          ? 'لا يوجد عنوان بريد مرتبط'
+                          : pilgrim.email.endsWith('@example.invalid')
+                              ? 'عنوان قديم غير قابل لاستقبال الرسائل'
+                              : 'عنوان مسجل - الاستقبال غير مفعّل',
                     ),
                   ]),
                   if (pilgrim.notes.isNotEmpty) ...[
@@ -238,10 +298,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(sheetContext);
-                            _copyEmail(pilgrim);
-                          },
+                          onPressed: pilgrim.email.isEmpty
+                              ? null
+                              : () {
+                                  Navigator.pop(sheetContext);
+                                  _copyEmail(pilgrim);
+                                },
                           icon: const Icon(Icons.copy_rounded, size: 18),
                           label: const Text('نسخ البريد'),
                         ),
@@ -265,11 +327,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: TextButton.icon(
                       onPressed: () {
                         Navigator.pop(sheetContext);
-                        _confirmAndDelete(pilgrim);
+                        _confirmAndArchive(pilgrim);
                       },
-                      style: TextButton.styleFrom(foregroundColor: const Color(0xFFB34B4B)),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      label: const Text('حذف الملف'),
+                      style: TextButton.styleFrom(foregroundColor: const Color(0xFF986A1E)),
+                      icon: const Icon(Icons.archive_outlined, size: 18),
+                      label: const Text('أرشفة الملف'),
                     ),
                   ),
                 ],
@@ -390,6 +452,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           actions: [
             IconButton(
+              tooltip: 'الأرشيف واستعادة الملفات',
+              onPressed: _openArchive,
+              icon: const Icon(Icons.archive_outlined),
+            ),
+            IconButton(
               tooltip: 'تصدير البيانات',
               onPressed: _startExport,
               icon: const Icon(Icons.file_download_outlined),
@@ -443,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Text('ملخص الأداء',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: UmrahManagerApp.navy)),
               ),
-              Text('تحديث مباشر محلي',
+              Text('بيانات الجهاز الحالي',
                   style: TextStyle(fontSize: 10, color: Colors.blueGrey.shade400)),
             ],
           ),
