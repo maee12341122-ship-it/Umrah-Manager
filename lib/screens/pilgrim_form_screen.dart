@@ -77,30 +77,32 @@ class _PilgrimFormScreenState extends State<PilgrimFormScreen> {
   }
 
   Future<bool> _confirmDuplicatePassport() async {
-    final passport = _passport.text.trim();
-    if (passport.isEmpty) return true;
     final duplicate = await AppDatabase.instance.hasDuplicatePassport(
-      passport,
+      _passport.text,
       excludeId: widget.pilgrim?.id,
     );
     if (!duplicate || !mounted) return true;
-    await showDialog<void>(
+    final continueSaving = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.error_outline_rounded, color: Color(0xFFB34B4B)),
-        title: const Text('رقم الجواز مستخدم بالفعل'),
+        icon: const Icon(Icons.warning_amber_rounded, color: Color(0xFFB17A19)),
+        title: const Text('رقم الجواز مسجل مسبقاً'),
         content: const Text(
-          'يوجد ملف آخر مرتبط برقم الجواز نفسه. لا يمكن حفظ سجل مكرر. راجع الرقم أو افتح الملف الموجود للتأكد من بياناته.',
+          'يوجد ملف آخر يحمل رقم الجواز نفسه. راجع البيانات قبل المتابعة. هل تريد الحفظ على أي حال؟',
         ),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('مراجعة البيانات'),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('حسناً'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('متابعة الحفظ'),
           ),
         ],
       ),
     );
-    return false;
+    return continueSaving ?? false;
   }
 
   Future<void> _save() async {
@@ -200,7 +202,7 @@ class _PilgrimFormScreenState extends State<PilgrimFormScreen> {
               _textField(
                 controller: _email,
                 label: 'البريد المرتبط بالملف',
-                hint: 'أدخل البريد المرتبط بالمعتمر (اختياري)',
+                hint: 'example@domain.com (اختياري)',
                 icon: Icons.mail_outline_rounded,
                 keyboardType: TextInputType.emailAddress,
                 textDirection: TextDirection.ltr,
@@ -220,7 +222,7 @@ class _PilgrimFormScreenState extends State<PilgrimFormScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'لا ينشئ النظام عنوان بريد تلقائياً ولا يستقبل الرسائل حالياً. سجّل عنواناً قائماً فقط بعد التأكد من ملكية الشركة له، وسيظل استقبال الرسائل غير مفعّل حتى إعداد خدمة بريد معتمدة.',
+                        'هذا الحقل يحفظ عنوان التواصل فقط. ربط صندوق البريد وقراءة الرسائل يحتاجان موافقة OAuth وإعداد خدمة البريد؛ لن ننشئ عنواناً وهمياً.',
                         style: TextStyle(fontSize: 11, height: 1.5, color: Color(0xFF78551D)),
                       ),
                     ),
@@ -333,7 +335,7 @@ class _PilgrimFormScreenState extends State<PilgrimFormScreen> {
             child: Text(
               _editing
                   ? 'راجع البيانات قبل حفظ التعديلات. رقم الملف ثابت ولا يتغير.'
-                  : 'أدخل بيانات المعتمر بدقة. تُشفّر أرقام الجواز والهاتف قبل حفظها في قاعدة بيانات هذا الجهاز.',
+                  : 'أدخل بيانات المعتمر. أرقام الجواز والهاتف تُخزّن مشفّرة على هذا الجهاز.',
               style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.6),
             ),
           ),
